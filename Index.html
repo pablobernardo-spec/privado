@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Consultorio">
+    <title>Gestión Consultorio - Pablo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #f8fafc; 
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .pulse-success { animation: pulse-green 0.6s ease-in-out; }
+        @keyframes pulse-green { 
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
+            50% { box-shadow: 0 0 20px 10px rgba(16, 185, 129, 0); }
+        }
+        
+        .slide-up {
+            animation: slideUp 0.3s ease-out;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useReducer } = React;
+
+        // IMPORTANTE: URL de Google Apps Script
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzQ5EkJE094vkfmGOPhqeQnCdyeFBnmA6R-PrmGIBH9EeztJzdc9XVnrogZCcwDcyRNLA/exec';
+
+        function App() {
+            const [currentView, setCurrentView] = useState('form');
+            const [successMessage, setSuccessMessage] = useState('');
+            
+            // Filtros del dashboard
+            const [filtros, setFiltros] = useReducer(
+                (state, updates) => ({ ...state, ...updates }),
+                {
+                    consultorio: '',
+                    mes: '',
+                    fechaDesde: '',
+                    fechaHasta: ''
+                }
+            );
+            
+            // SOLUCIÓN: Un solo objeto de estado para el formulario
+            const [form, setForm] = useReducer(
+                (state, updates) => ({ ...state, ...updates }),
+                {
+                    fecha: new Date().toISOString().split('T')[0],
+                    consultorio: '',
+                    nuevoConsultorio: '',
+                    paciente: '',
+                    obraSocial: '',
+                    diagnostico: '',
+                    tareas: [] // Array de tareas seleccionadas
+                }
+            );
+            
+            // Valores del día
+            const [valoresForm, setValoresForm] = useReducer(
+                (state, updates) => ({ ...state, ...updates }),
+                {
+                    valorEco: '',
+                    valorElectro: '',
+                    valorOtro: ''
+                }
+            );
+            
+            const [consultorios, setConsultorios] = useState([]);
+            const [valoresDia, setValoresDia] = useState({});
+            const [mostrarValores, setMostrarValores] = useState(false);
+            const [registros, setRegistros] = useState([]);
+
+            // Cargar datos
+            useEffect(() => {
+                try {
+                    const savedConsultorios = localStorage.getItem('consultorios');
+                    const savedValoresDia = localStorage.getItem('valoresDia');
+                    const savedRegistros = localStorage.getItem('registros');
+                    
+                    if (savedConsultorios) setConsultorios(JSON.parse(savedConsultorios));
+                    if (savedValoresDia) setValoresDia(JSON.parse(savedValoresDia));
+                    if (savedRegistros) setRegistros(JSON.parse(savedRegistros));
+                } catch (err) {
+                    console.error('Error cargando datos:', err);
+                }
+            }, []);
+
+            // Verificar si necesitamos valores del día
+            useEffect(() => {
+                if (!form.fecha || (!form.consultorio && !form.nuevoConsultorio)) {
+                    setMostrarValores(false);
+                    return;
+                }
+                
+                const consultorioActual = form.nuevoConsultorio || form.consultorio;
+                const key = `${consultorioActual}-${form.fecha}`;
+                
+                if (!valoresDia[key]) {
+                    setMostrarValores(true);
+                } else {
+                    setMostrarValores(false);
+                }
+            }, [form.fecha, form.consultorio, form.nuevoConsultorio, valoresDia]);
+
+            const guardarConsultorio = (nombre) => {
+                if (!nombre || consultorios.includes(nombre)) return;
+                const nuevos = [...consultorios, nombre];
+                setConsultorios(nuevos);
+                localStorage.setItem('consultorios', JSON.stringify(nuevos));
+            };
+
+            const guardarValoresDia = () => {
+                if (!valoresForm.valorEco || !valoresForm.valorElectro || !valoresForm.valorOtro) {
+                    alert('Completá todos los valores del día');
+                    return;
+                }
+                
+                const consultorioActual = form.nuevoConsultorio || form.consultorio;
+                const key = `${consultorioActual}-${form.fecha}`;
+                const nuevosValores = {
+                    ...valoresDia,
+                    [key]: {
+                        eco: parseFloat(valoresForm.valorEco),
+                        electro: parseFloat(valoresForm.valorElectro),
+                        otro: parseFloat(valoresForm.valorOtro)
+                    }
+                };
+                
+                setValoresDia(nuevosValores);
+                localStorage.setItem('valoresDia', JSON.stringify(nuevosValores));
+                setMostrarValores(false);
+                setValoresForm({ valorEco: '', valorElectro: '', valorOtro: '' });
+            };
+
+            // Toggle tarea (permitir múltiple selección)
+            const toggleTarea = (tarea) => {
+                const tareas = form.tareas || [];
+                if (tareas.includes(tarea)) {
+                    // Si ya está seleccionada, la quitamos
+                    setForm({ tareas: tareas.filter(t => t !== tarea) });
+                } else {
+                    // Si no está, la agregamos
+                    setForm({ tareas: [...tareas, tarea] });
+                }
+            };
+
+            const enviarAGoogleSheets = async (registro) => {
+                try {
+                    await fetch(GOOGLE_SCRIPT_URL, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(registro)
+                    });
+                    return true;
+                } catch (err) {
+                    console.error('Error enviando a Google Sheets:', err);
+                    return false;
+                }
+            };
+
+            const sincronizarDesdeSheets = async () => {
+                try {
+                    setSuccessMessage('🔄 Sincronizando...');
+                    const response = await fetch(GOOGLE_SCRIPT_URL + '?action=get');
+                    const data = await response.json();
+                    
+                    if (data && data.registros) {
+                        setRegistros(data.registros);
+                        localStorage.setItem('registros', JSON.stringify(data.registros));
+                        setSuccessMessage('✅ Datos sincronizados correctamente');
+                        setTimeout(() => setSuccessMessage(''), 2000);
+                    }
+                } catch (err) {
+                    console.error('Error sincronizando:', err);
+                    setSuccessMessage('❌ Error al sincronizar');
+                    setTimeout(() => setSuccessMessage(''), 2000);
+                }
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                
+                if (!form.fecha || !form.paciente || !form.obraSocial || !form.diagnostico || !form.tareas || form.tareas.length === 0) {
+                    alert('Completá todos los campos obligatorios (incluyendo al menos una tarea)');
+                    return;
+                }
+                
+                const consultorioFinal = form.nuevoConsultorio || form.consultorio;
+                if (!consultorioFinal) {
+                    alert('Seleccioná o creá un consultorio');
+                    return;
+                }
+                
+                if (form.nuevoConsultorio) {
+                    guardarConsultorio(form.nuevoConsultorio);
+                }
+                
+                const key = `${consultorioFinal}-${form.fecha}`;
+                const valores = valoresDia[key];
+                
+                // OPTIMIZACIÓN: Guardar local PRIMERO (instantáneo)
+                const nuevosRegistros = [...registros];
+                
+                for (const tarea of form.tareas) {
+                    let valorTarea = 0;
+                    
+                    if (valores) {
+                        if (tarea === 'Eco') valorTarea = valores.eco;
+                        else if (tarea === 'Electro') valorTarea = valores.electro;
+                        else if (tarea === 'Otro') valorTarea = valores.otro;
+                    }
+                    
+                    const registro = {
+                        fecha: form.fecha,
+                        consultorio: consultorioFinal,
+                        paciente: form.paciente,
+                        obraSocial: form.obraSocial,
+                        diagnostico: form.diagnostico,
+                        tarea: tarea,
+                        valor: valorTarea,
+                        timestamp: new Date().toISOString()
+                    };
+                    
+                    nuevosRegistros.push(registro);
+                    
+                    // Enviar a Google Sheets EN SEGUNDO PLANO (no bloqueante)
+                    enviarAGoogleSheets(registro).catch(err => console.error('Error sync:', err));
+                }
+                
+                // Guardar inmediatamente en local
+                setRegistros(nuevosRegistros);
+                localStorage.setItem('registros', JSON.stringify(nuevosRegistros));
+                
+                // Mostrar éxito INMEDIATO
+                setSuccessMessage(`✅ ${form.tareas.length} registro(s) guardado(s)`);
+                
+                // Limpiar formulario INMEDIATAMENTE
+                setForm({
+                    paciente: '',
+                    obraSocial: '',
+                    diagnostico: '',
+                    tareas: [],
+                    nuevoConsultorio: ''
+                });
+                
+                setTimeout(() => setSuccessMessage(''), 2000);
+            };
+
+            // Stats
+            const stats = useMemo(() => {
+                // Aplicar filtros
+                let registrosFiltrados = registros;
+                
+                // Filtro por consultorio
+                if (filtros.consultorio) {
+                    registrosFiltrados = registrosFiltrados.filter(r => r.consultorio === filtros.consultorio);
+                }
+                
+                // Filtro por mes (formato: YYYY-MM)
+                if (filtros.mes) {
+                    registrosFiltrados = registrosFiltrados.filter(r => r.fecha && r.fecha.startsWith(filtros.mes));
+                }
+                
+                // Filtro por rango de fechas
+                if (filtros.fechaDesde) {
+                    registrosFiltrados = registrosFiltrados.filter(r => r.fecha >= filtros.fechaDesde);
+                }
+                if (filtros.fechaHasta) {
+                    registrosFiltrados = registrosFiltrados.filter(r => r.fecha <= filtros.fechaHasta);
+                }
+                
+                const total = registrosFiltrados.length;
+                const totalValor = registrosFiltrados.reduce((sum, r) => sum + (r.valor || 0), 0);
+                
+                const porConsultorio = {};
+                const porTarea = {};
+                
+                registrosFiltrados.forEach(r => {
+                    porConsultorio[r.consultorio] = (porConsultorio[r.consultorio] || 0) + 1;
+                    porTarea[r.tarea] = (porTarea[r.tarea] || 0) + 1;
+                });
+                
+                return { total, totalValor, porConsultorio, porTarea, registrosFiltrados };
+            }, [registros, filtros]);
+
+            return (
+                <>
+                    {/* Header */}
+                    <header className="sticky top-0 z-50 bg-slate-900/95 backdrop-blur-md border-b border-slate-700">
+                        <div className="max-w-2xl mx-auto p-4 flex justify-between items-center">
+                            <div className="flex items-center gap-3">
+                                <i className="fas fa-hospital-alt text-blue-500 text-xl"></i>
+                                <h1 className="font-black text-lg uppercase">Consultorio</h1>
+                            </div>
+                            <div className="text-xs text-slate-500 font-bold">
+                                {registros.length} registros
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Content */}
+                    <div className="max-w-2xl mx-auto">
+                        {currentView === 'form' && (
+                            <div className="p-4 pb-24 fade-in">
+                                <h2 className="text-2xl font-black uppercase mb-6 border-l-4 border-blue-500 pl-3">
+                                    <i className="fas fa-plus-circle mr-2"></i>Nueva Consulta
+                                </h2>
+
+                                <form onSubmit={handleSubmit} className="space-y-4">
+                                    {/* Fecha */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-calendar mr-2"></i>Fecha
+                                        </label>
+                                        <input
+                                            type="date"
+                                            value={form.fecha}
+                                            onChange={(e) => setForm({ fecha: e.target.value })}
+                                            className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500"
+                                            required
+                                        />
+                                    </div>
+
+                                    {/* Consultorio */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-hospital mr-2"></i>Consultorio
+                                        </label>
+                                        {consultorios.length > 0 && (
+                                            <select
+                                                value={form.consultorio}
+                                                onChange={(e) => setForm({ consultorio: e.target.value, nuevoConsultorio: '' })}
+                                                className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500 mb-2"
+                                            >
+                                                <option value="">Seleccionar existente...</option>
+                                                {consultorios.map((c, i) => (
+                                                    <option key={i} value={c}>{c}</option>
+                                                ))}
+                                            </select>
+                                        )}
+                                        <input
+                                            type="text"
+                                            value={form.nuevoConsultorio}
+                                            onChange={(e) => setForm({ nuevoConsultorio: e.target.value, consultorio: '' })}
+                                            placeholder="O crear nuevo consultorio..."
+                                            className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500"
+                                        />
+                                    </div>
+
+                                    {/* Modal valores */}
+                                    {mostrarValores && (form.consultorio || form.nuevoConsultorio) && (
+                                        <div className="bg-orange-900/20 border-2 border-orange-500 p-5 rounded-2xl slide-up">
+                                            <h3 className="text-sm font-black uppercase text-orange-400 mb-4">
+                                                <i className="fas fa-dollar-sign mr-2"></i>Valores del Día
+                                            </h3>
+                                            <p className="text-xs text-slate-400 mb-4">
+                                                Configurá los valores para {form.nuevoConsultorio || form.consultorio} el {form.fecha}
+                                            </p>
+                                            <div className="space-y-3">
+                                                <input
+                                                    type="number"
+                                                    value={valoresForm.valorEco}
+                                                    onChange={(e) => setValoresForm({ valorEco: e.target.value })}
+                                                    placeholder="Valor Eco"
+                                                    className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-orange-500"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    value={valoresForm.valorElectro}
+                                                    onChange={(e) => setValoresForm({ valorElectro: e.target.value })}
+                                                    placeholder="Valor Electro"
+                                                    className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-orange-500"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    value={valoresForm.valorOtro}
+                                                    onChange={(e) => setValoresForm({ valorOtro: e.target.value })}
+                                                    placeholder="Valor Otro"
+                                                    className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-orange-500"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={guardarValoresDia}
+                                                    className="w-full bg-orange-600 text-white p-3 rounded-lg font-black uppercase text-sm active:scale-95 transition-all"
+                                                >
+                                                    Guardar Valores
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Paciente */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-user mr-2"></i>Paciente
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={form.paciente}
+                                            onChange={(e) => setForm({ paciente: e.target.value })}
+                                            placeholder="Nombre completo"
+                                            className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500"
+                                            required
+                                        />
+                                    </div>
+
+                                    {/* Obra Social */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-id-card mr-2"></i>Obra Social
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={form.obraSocial}
+                                            onChange={(e) => setForm({ obraSocial: e.target.value })}
+                                            placeholder="Nombre de la obra social"
+                                            className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500"
+                                            required
+                                        />
+                                    </div>
+
+                                    {/* Diagnóstico */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-stethoscope mr-2"></i>Diagnóstico
+                                        </label>
+                                        <textarea
+                                            value={form.diagnostico}
+                                            onChange={(e) => setForm({ diagnostico: e.target.value })}
+                                            placeholder="Diagnóstico completo"
+                                            rows="3"
+                                            className="w-full bg-slate-800 border border-slate-700 p-4 rounded-xl text-white outline-none focus:border-blue-500 resize-none"
+                                            required
+                                        ></textarea>
+                                    </div>
+
+                                    {/* Tarea */}
+                                    <div>
+                                        <label className="text-xs text-slate-400 font-bold block mb-2 uppercase">
+                                            <i className="fas fa-tasks mr-2"></i>Tareas (podés elegir varias)
+                                        </label>
+                                        <div className="grid grid-cols-3 gap-3">
+                                            {['Eco', 'Electro', 'Otro'].map((t) => {
+                                                const isSelected = form.tareas && form.tareas.includes(t);
+                                                return (
+                                                    <button
+                                                        key={t}
+                                                        type="button"
+                                                        onClick={() => toggleTarea(t)}
+                                                        className={`p-4 rounded-xl font-bold text-sm transition-all relative ${
+                                                            isSelected
+                                                                ? 'bg-blue-600 text-white border-2 border-blue-400 shadow-lg shadow-blue-600/30'
+                                                                : 'bg-slate-800 text-slate-400 border border-slate-700'
+                                                        }`}
+                                                    >
+                                                        {isSelected && (
+                                                            <i className="fas fa-check-circle absolute top-1 right-1 text-xs"></i>
+                                                        )}
+                                                        {t}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {form.tareas && form.tareas.length > 0 && (
+                                            <p className="text-xs text-emerald-400 font-bold mt-2">
+                                                ✓ {form.tareas.length} tarea(s) seleccionada(s)
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Submit */}
+                                    <button
+                                        type="submit"
+                                        disabled={mostrarValores}
+                                        className={`w-full p-5 rounded-xl font-black uppercase text-lg transition-all ${
+                                            mostrarValores
+                                                ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                                                : 'bg-gradient-to-r from-blue-600 to-blue-500 text-white active:scale-95 shadow-lg'
+                                        }`}
+                                    >
+                                        {mostrarValores ? (
+                                            'Primero configurá los valores del día ↑'
+                                        ) : (
+                                            <><i className="fas fa-save mr-2"></i>Guardar Registro</>
+                                        )}
+                                    </button>
+                                </form>
+
+                                {successMessage && (
+                                    <div className="fixed top-20 left-4 right-4 max-w-md mx-auto bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-2xl pulse-success font-bold text-center z-50 text-sm">
+                                        {successMessage}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {currentView === 'dashboard' && (
+                            <div className="p-4 pb-24 fade-in">
+                                <h2 className="text-2xl font-black uppercase mb-6 border-l-4 border-emerald-500 pl-3">Dashboard</h2>
+                                
+                                {/* Filtros */}
+                                <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700 mb-6">
+                                    <h3 className="text-sm font-black uppercase text-blue-400 mb-4">
+                                        <i className="fas fa-filter mr-2"></i>Filtros
+                                    </h3>
+                                    
+                                    <div className="space-y-3">
+                                        {/* Filtro por Consultorio */}
+                                        <div>
+                                            <label className="text-xs text-slate-400 font-bold block mb-2">
+                                                <i className="fas fa-hospital mr-1"></i>Consultorio
+                                            </label>
+                                            <select
+                                                value={filtros.consultorio}
+                                                onChange={(e) => setFiltros({ consultorio: e.target.value })}
+                                                className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-blue-500 text-sm"
+                                            >
+                                                <option value="">Todos los consultorios</option>
+                                                {consultorios.map((c, i) => (
+                                                    <option key={i} value={c}>{c}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        
+                                        {/* Filtro por Mes */}
+                                        <div>
+                                            <label className="text-xs text-slate-400 font-bold block mb-2">
+                                                <i className="fas fa-calendar-alt mr-1"></i>Mes
+                                            </label>
+                                            <input
+                                                type="month"
+                                                value={filtros.mes}
+                                                onChange={(e) => setFiltros({ mes: e.target.value })}
+                                                className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-blue-500 text-sm"
+                                            />
+                                        </div>
+                                        
+                                        {/* Filtro por Rango de Fechas */}
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="text-xs text-slate-400 font-bold block mb-2">
+                                                    <i className="fas fa-calendar mr-1"></i>Desde
+                                                </label>
+                                                <input
+                                                    type="date"
+                                                    value={filtros.fechaDesde}
+                                                    onChange={(e) => setFiltros({ fechaDesde: e.target.value })}
+                                                    className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-blue-500 text-sm"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="text-xs text-slate-400 font-bold block mb-2">
+                                                    <i className="fas fa-calendar mr-1"></i>Hasta
+                                                </label>
+                                                <input
+                                                    type="date"
+                                                    value={filtros.fechaHasta}
+                                                    onChange={(e) => setFiltros({ fechaHasta: e.target.value })}
+                                                    className="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg text-white outline-none focus:border-blue-500 text-sm"
+                                                />
+                                            </div>
+                                        </div>
+                                        
+                                        {/* Botón limpiar filtros */}
+                                        {(filtros.consultorio || filtros.mes || filtros.fechaDesde || filtros.fechaHasta) && (
+                                            <button
+                                                onClick={() => setFiltros({ consultorio: '', mes: '', fechaDesde: '', fechaHasta: '' })}
+                                                className="w-full bg-slate-900 border border-slate-600 text-slate-400 p-2 rounded-lg font-bold text-xs active:scale-95 transition-all"
+                                            >
+                                                <i className="fas fa-times mr-2"></i>Limpiar Filtros
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                
+                                <div className="grid grid-cols-2 gap-4 mb-6">
+                                    <div className="bg-gradient-to-br from-blue-600/20 to-blue-900/20 p-5 rounded-2xl border border-blue-500/30">
+                                        <p className="text-xs uppercase font-black text-blue-400 mb-2">Total Registros</p>
+                                        <p className="text-3xl font-black text-white">{stats.total}</p>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-emerald-600/20 to-emerald-900/20 p-5 rounded-2xl border border-emerald-500/30">
+                                        <p className="text-xs uppercase font-black text-emerald-400 mb-2">Valor Total</p>
+                                        <p className="text-3xl font-black text-white">${stats.totalValor.toLocaleString()}</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700 mb-6">
+                                    <h3 className="text-sm font-black uppercase text-blue-400 mb-4">Por Consultorio</h3>
+                                    {Object.keys(stats.porConsultorio).length === 0 ? (
+                                        <p className="text-xs text-slate-500">No hay datos con estos filtros</p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {Object.entries(stats.porConsultorio).map(([nombre, count]) => (
+                                                <div key={nombre}>
+                                                    <div className="flex justify-between text-sm mb-1">
+                                                        <span className="font-bold">{nombre}</span>
+                                                        <span className="text-blue-400">{count}</span>
+                                                    </div>
+                                                    <div className="bg-slate-900 h-2 rounded-full overflow-hidden">
+                                                        <div 
+                                                            className="bg-blue-500 h-full rounded-full"
+                                                            style={{ width: `${(count / stats.total) * 100}%` }}
+                                                        ></div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700">
+                                    <h3 className="text-sm font-black uppercase text-orange-400 mb-4">Últimos Registros</h3>
+                                    {stats.registrosFiltrados.length === 0 ? (
+                                        <p className="text-xs text-slate-500">No hay registros con estos filtros</p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {stats.registrosFiltrados.slice(-5).reverse().map((r, i) => (
+                                                <div key={i} className="bg-slate-900/50 p-3 rounded-lg">
+                                                    <div className="flex justify-between items-start mb-2">
+                                                        <span className="font-bold text-sm">{r.paciente}</span>
+                                                        <span className="text-xs text-emerald-400">${r.valor}</span>
+                                                    </div>
+                                                    <div className="text-xs text-slate-500">
+                                                        <p>{r.consultorio} • {r.fecha} • {r.tarea}</p>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {currentView === 'config' && (
+                            <div className="p-4 pb-24 fade-in">
+                                <h2 className="text-2xl font-black uppercase mb-6 border-l-4 border-blue-500 pl-3">Configuración</h2>
+                                
+                                <div className="space-y-6">
+                                    <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700">
+                                        <h3 className="text-sm font-black uppercase text-blue-400 mb-3">
+                                            <i className="fas fa-sync mr-2"></i>Sincronización
+                                        </h3>
+                                        <p className="text-xs text-slate-400 mb-3">
+                                            Cargá los datos desde Google Sheets a este dispositivo
+                                        </p>
+                                        <button
+                                            onClick={sincronizarDesdeSheets}
+                                            className="w-full bg-gradient-to-r from-blue-600 to-blue-500 text-white p-4 rounded-xl font-black uppercase text-sm active:scale-95 transition-all shadow-lg"
+                                        >
+                                            <i className="fas fa-cloud-download-alt mr-2"></i>Sincronizar Datos
+                                        </button>
+                                    </div>
+
+                                    <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700">
+                                        <h3 className="text-sm font-black uppercase text-blue-400 mb-3">
+                                            <i className="fas fa-table mr-2"></i>Hoja de Cálculo
+                                        </h3>
+                                        <p className="text-xs text-slate-400 mb-3">
+                                            Visualiza todos tus registros en Google Sheets
+                                        </p>
+                                        <a
+                                            href="https://docs.google.com/spreadsheets/d/1ht1qyLdRT8tuTjUz5dovGjh5FilkjQQBQimsvO--PqY/edit?gid=0#gid=0"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="block w-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white p-4 rounded-xl font-black uppercase text-sm text-center active:scale-95 transition-all shadow-lg"
+                                        >
+                                            <i className="fas fa-external-link-alt mr-2"></i>Abrir Hoja de Cálculo
+                                        </a>
+                                        <div className="mt-4 bg-slate-900/50 rounded-xl overflow-hidden border border-slate-700">
+                                            <iframe
+                                                src="https://docs.google.com/spreadsheets/d/1ht1qyLdRT8tuTjUz5dovGjh5FilkjQQBQimsvO--PqY/edit?gid=0&amp;rm=minimal&amp;single=true&amp;widget=true"
+                                                className="w-full"
+                                                style={{ height: '400px' }}
+                                                frameBorder="0"
+                                            ></iframe>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700">
+                                        <h3 className="text-sm font-black uppercase text-emerald-400 mb-3">
+                                            <i className="fas fa-hospital mr-2"></i>Consultorios ({consultorios.length})
+                                        </h3>
+                                        {consultorios.length === 0 ? (
+                                            <p className="text-xs text-slate-500">No hay consultorios guardados</p>
+                                        ) : (
+                                            <div className="space-y-2">
+                                                {consultorios.map((c, i) => (
+                                                    <div key={i} className="flex justify-between items-center bg-slate-900/50 p-3 rounded-lg">
+                                                        <span className="text-sm font-bold">{c}</span>
+                                                        <button
+                                                            onClick={() => {
+                                                                if (confirm(`¿Eliminar "${c}"?`)) {
+                                                                    const nuevos = consultorios.filter((_, idx) => idx !== i);
+                                                                    setConsultorios(nuevos);
+                                                                    localStorage.setItem('consultorios', JSON.stringify(nuevos));
+                                                                }
+                                                            }}
+                                                            className="text-red-400 text-xs"
+                                                        >
+                                                            <i className="fas fa-trash"></i>
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="bg-slate-800/50 p-5 rounded-2xl border border-red-900/50">
+                                        <h3 className="text-sm font-black uppercase text-red-400 mb-3">
+                                            <i className="fas fa-exclamation-triangle mr-2"></i>Borrar Datos
+                                        </h3>
+                                        <button
+                                            onClick={() => {
+                                                if (confirm('¿SEGURO que querés borrar TODOS los datos?')) {
+                                                    localStorage.clear();
+                                                    window.location.reload();
+                                                }
+                                            }}
+                                            className="w-full bg-red-900/20 border border-red-900 text-red-400 p-3 rounded-lg font-bold text-sm active:scale-95 transition-all"
+                                        >
+                                            Borrar Todos los Datos
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Bottom Nav */}
+                    <nav className="fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-700">
+                        <div className="max-w-2xl mx-auto p-3 flex justify-around">
+                            <button
+                                onClick={() => setCurrentView('form')}
+                                className={`flex flex-col items-center gap-1 px-4 py-2 ${currentView === 'form' ? 'text-blue-400' : 'text-slate-500'}`}
+                            >
+                                <i className="fas fa-plus-circle text-lg"></i>
+                                <span className="text-[9px] font-black uppercase">Nuevo</span>
+                            </button>
+                            <button
+                                onClick={() => setCurrentView('dashboard')}
+                                className={`flex flex-col items-center gap-1 px-4 py-2 ${currentView === 'dashboard' ? 'text-emerald-400' : 'text-slate-500'}`}
+                            >
+                                <i className="fas fa-chart-bar text-lg"></i>
+                                <span className="text-[9px] font-black uppercase">Dashboard</span>
+                            </button>
+                            <button
+                                onClick={() => setCurrentView('config')}
+                                className={`flex flex-col items-center gap-1 px-4 py-2 ${currentView === 'config' ? 'text-blue-400' : 'text-slate-500'}`}
+                            >
+                                <i className="fas fa-cog text-lg"></i>
+                                <span className="text-[9px] font-black uppercase">Config</span>
+                            </button>
+                        </div>
+                    </nav>
+                </>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
+                                                
